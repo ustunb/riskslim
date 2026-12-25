@@ -4,6 +4,7 @@ import pickle
 
 import numpy as np
 import pytest
+from sklearn import clone
 
 from riskslim import CoefficientSet, RiskSLIMClassifier
 
@@ -116,3 +117,17 @@ def test_fit_raises_when_the_solver_finds_no_solution():
     with pytest.raises(RuntimeError, match='found no solution'):
         clf.fit(X, y)
     assert not clf.fitted
+
+
+def test_added_constraints_hold_in_the_fitted_model_and_survive_clone():
+    X, y = make_binary_data()
+    names = [f'x{i}' for i in range(X.shape[1])]
+    clf = RiskSLIMClassifier(variable_names=names, verbose=False, max_runtime=10, cplex_randomseed=0)
+    assert np.count_nonzero(clf.fit(X, y).coef_[:2]) == 2  # unconstrained, both features are used
+
+    clf.add_constraint(['x0', 'x1'], 'alpha', [1.0, 1.0], 1.0, 'L')  # use at most one of the two
+    clf.add_constraint(['x2'], 'rho', [1.0], 2.0, 'G')
+    refit = clone(clf).fit(X, y)
+
+    assert np.count_nonzero(refit.coef_[:2]) <= 1
+    assert refit.coef_[2] >= 2

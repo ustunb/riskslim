@@ -70,6 +70,9 @@ print(rs)
 #
 # -rho_min_i * alpha_i < coefficient_i < rho_max_i * alpha_i
 #
+# A fit with constraints runs without rounding, polishing, the warmstart and variable dropping,
+# whatever the settings say, because none of them knows the constraints. It can take longer.
+#
 
 rs_constrained = clone(rs_base)
 

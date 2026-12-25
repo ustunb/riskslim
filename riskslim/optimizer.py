@@ -7,7 +7,7 @@ import numpy as np
 from riskslim.loss_computation import get_loss_functions
 from riskslim.utils import Stats, validate_settings, print_log
 from riskslim.defaults import DEFAULT_INITIALIZATION_SETTINGS, DEFAULT_LCPA_SETTINGS, INTERCEPT_NAME
-from riskslim.opt.mip import load
+from riskslim.opt.mip import alpha_name, load, rho_name
 from riskslim.solution_pool import SolutionPool, FastSolutionPool
 from riskslim.heuristics import discrete_descent, sequential_rounding
 from riskslim.bounds import Bounds, chained_updates, compute_loss_bounds
@@ -51,7 +51,7 @@ class RiskSLIMOptimizer:
         Whether model has be fit.
     """
 
-    def __init__(self, data, coef_set, max_size, c0_value=1e-6, max_abs_offset=None, verbose=True, solver="cplex", **kwargs):
+    def __init__(self, data, coef_set, max_size, c0_value=1e-6, max_abs_offset=None, verbose=True, solver="cplex", constraints=None, **kwargs):
         """
         Parameters
         ----------
@@ -73,6 +73,11 @@ class RiskSLIMOptimizer:
             Prints out log information if True, supresses if False.
         solver : str, optional, default: "cplex"
             MIP solver. Only "cplex" is available.
+        constraints : list of tuple, optional, default: None
+            Linear constraints on the model, each ``(var_names, var_type, values, rhs, sense, name)``
+            as ``RiskSLIMClassifier.add_constraint`` takes them. With any constraint, rounding,
+            polishing, the warmstart and variable dropping are switched off, since none of them
+            knows the constraints.
         **kwargs
             May include key value pairs:
 
@@ -125,6 +130,13 @@ class RiskSLIMOptimizer:
         # settings
         kwargs.setdefault('display_cplex_progress', self.verbose)
         settings = validate_settings(kwargs, DEFAULT_LCPA_SETTINGS)
+        self.constraints = [self.validate_constraint(*c) for c in (constraints or [])]
+        if self.constraints:
+            # rounding, polishing and the warmstart propose solutions without knowing the constraints,
+            # and dropping variables can delete an alpha that a constraint names
+            switched_off = ("round_flag", "polish_flag", "initialization_flag", "drop_variables")
+            self.log(f"constraints given: switching off {', '.join(k for k in switched_off if settings[k])}")
+            settings.update(dict.fromkeys(switched_off, False))
         parsed = {
             'warmstart': {k[5:]: settings[k] for k in settings if k.startswith("init_")},
             'cplex':{k[6:]: settings[k] for k in settings if k.startswith("cplex_")},
@@ -200,12 +212,10 @@ class RiskSLIMOptimizer:
         self.mip = mip
         self.mip_indices = indices
 
-        # add constraints
-        # todo: remove this and find way to access cpx from RiskSLIM directly
-        # cons = cpx.linear_constraints
-        # for name, var_inds, values, sense, rhs in self.constraints:
-        #     name = f"con_{cons.get_num()}" if name is None else name
-        #     cons.add(names=[name], lin_expr=[cplex.SparsePair(ind=var_inds, val=values)], senses=[sense],rhs=[rhs])
+        # user constraints
+        for c in self.constraints:
+            to_mip_name = rho_name if c["var_type"] == "rho" else alpha_name
+            mip.add_constraint([to_mip_name(j) for j in c["idx"]], c["values"], c["sense"], c["rhs"], c["name"])
 
         # polishing and rounding handles for the heuristic callback
         polisher = None
@@ -404,49 +414,27 @@ class RiskSLIMOptimizer:
         self.stats.total_run_time = time.time() - start_time
         self.fitted = True
 
-    def add_constraint(self, var_names, var_type, values, rhs, sense, name=None):
-        """Add a constraint to the MIP.
-
-        Parameters
-        ----------
-        var_names : list of string
-            Variable names to use in constraint.
-        var_type : {"rho", "alpha"}
-            Either the coefficient (rho) or use term (alpha).
-            Alpha is in {0, 1}. Rho is the coefficient being learned.
-        values : list of float
-            Coefficients to multiply the varible by.
-        rhs : float
-            Right hand side of the inequality.
-        sense : {"G", "L", "E", "R"}
-            Must be one of 'G', 'L', 'E', and 'R', indicating greater-than,
-            less-than, equality, and ranged constraints, respectively.
-        name : str, optional, default: None
-            Name of the constraint being added.
-            For accessibility from the cplex mip object.
-
-        Notes
-        -----
-        Formulated as:
-
-            values[0]*variable[0] + ... + values[i]*variable[i] (<, <=, >, >=) rhs,
-            where variable[i] is either the coefficient (rho) or use term (alpha).
-
-        """
-
-        # Checks
+    def validate_constraint(self, var_names, var_type, values, rhs, sense, name=None):
+        """Check one user constraint and return it with variable names resolved to positions."""
         if var_type not in ("rho", "alpha"):
-            raise ValueError("var_type must be in [\"rho\", \"alpha\"]")
-
+            raise ValueError(f"var_type must be 'rho' or 'alpha'; got {var_type!r}")
+        if sense not in ("L", "G", "E"):
+            raise ValueError(f"sense must be 'L' (<=), 'G' (>=) or 'E' (==); got {sense!r}")
         if len(var_names) != len(values):
-            raise ValueError("var_name and values must be the same length.")
-
-        # Anon funcs to get name and index set in mip object (e.g. rho_i, alpha_i)
-        get_name = lambda var_name: var_type + '_' + str(self.variable_names.index(var_name))
-        get_ind = lambda var_names: [get_name(v) for v in var_names]
-
-        # Add constraint to a queue - it is added to the mip solver add fit time
-        self.constraints.append([name, get_ind(var_names), values, sense, rhs])
+            raise ValueError("var_names and values must be the same length")
+        unknown = [v for v in var_names if v not in self.variable_names]
+        if unknown:
+            raise ValueError(f"constraint names variables that are not in the model: {unknown}")
+        if var_type == "alpha" and INTERCEPT_NAME in var_names:
+            raise ValueError(f"{INTERCEPT_NAME} has no alpha variable: it is always in the model")
+        return {
+            "idx": [self.variable_names.index(v) for v in var_names],
+            "var_type": var_type,
+            "values": np.array(values, dtype=np.float64),
+            "rhs": float(rhs),
+            "sense": sense,
+            "name": name,
+        }
 
     #### properties ####
     @property
@@ -543,4 +531,13 @@ class RiskSLIMOptimizer:
         """
         flag = np.greater_equal(self.coef_set.ub, weights).all() and np.less_equal(self.coef_set.lb, weights).all()
         flag = (self.min_size <= np.count_nonzero(weights[self.L0_reg_ind]) <= self.max_size)
-        return flag
+        return flag and all(self.satisfies_constraint(weights, c) for c in self.constraints)
+
+    @staticmethod
+    def satisfies_constraint(weights, constraint, tolerance=1e-9):
+        """Whether weights meet one user constraint (alpha_j is 1 when weights[j] is nonzero)."""
+        x = weights[constraint["idx"]]
+        if constraint["var_type"] == "alpha":
+            x = x != 0.0
+        gap = float(np.dot(constraint["values"], x)) - constraint["rhs"]
+        return {"L": gap <= tolerance, "G": gap >= -tolerance, "E": abs(gap) <= tolerance}[constraint["sense"]]

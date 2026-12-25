@@ -67,7 +67,7 @@ class RiskSLIMClassifier(ClassifierMixin, BaseEstimator):
     """
     def __init__(self, max_coef = 5, max_size = None, coef_set = None,
                  variable_names = None, outcome_name = None, c0_value = 1e-6,
-                 verbose = True, solver = "cplex", **kwargs):
+                 verbose = True, solver = "cplex", constraints = None, **kwargs):
         """
         Parameters
         ----------
@@ -91,6 +91,9 @@ class RiskSLIMClassifier(ClassifierMixin, BaseEstimator):
             Prints out log information if True, supresses if False.
         solver : str, optional, default: "cplex"
             MIP solver. Only "cplex" is available.
+        constraints : list of tuple, optional, default: None
+            Linear constraints on the model, each ``(var_names, var_type, values, rhs, sense, name)``.
+            ``add_constraint`` appends to this list.
         **kwargs
             Settings for warmstart (keys: 'init_*'), cplex (keys: 'cplex_*'), and lattice CPA.
             Defaults are defined in ``defaults.DEFAULT_LCPA_SETTINGS``.
@@ -103,6 +106,7 @@ class RiskSLIMClassifier(ClassifierMixin, BaseEstimator):
         self.c0_value = c0_value
         self.verbose = verbose
         self.solver = solver
+        self.constraints = constraints
         self._settings = kwargs
 
     def get_params(self, deep=True):
@@ -155,6 +159,34 @@ class RiskSLIMClassifier(ClassifierMixin, BaseEstimator):
     def optimizer(self):
         """The fitted optimizer, or None before fit (alias of ``optimizer_``)."""
         return getattr(self, "optimizer_", None)
+
+    def add_constraint(self, var_names, var_type, values, rhs, sense, name=None):
+        """Add a linear constraint that the next fit must satisfy.
+
+        The constraint is ``values[0] * v[0] + ... + values[k] * v[k] (<=, >=, ==) rhs``, where
+        ``v[i]`` is the coefficient of ``var_names[i]`` (``var_type="rho"``) or its use indicator,
+        1 when the coefficient is nonzero and 0 otherwise (``var_type="alpha"``).
+
+        A fit with constraints runs without rounding, polishing, the warmstart and variable
+        dropping, whatever the settings say, so it can take longer.
+
+        Parameters
+        ----------
+        var_names : list of str
+            Feature names in the constraint. ``"(Intercept)"`` is allowed with ``"rho"`` only.
+        var_type : {"rho", "alpha"}
+        values : list of float
+            Multiplier of each variable.
+        rhs : float
+            Right-hand side.
+        sense : {"L", "G", "E"}
+            Less-than-or-equal, greater-than-or-equal, or equal.
+        name : str, optional
+            Name of the constraint row in the MIP.
+        """
+        constraint = (list(var_names), var_type, list(values), rhs, sense, name)
+        self.constraints = [*(self.constraints or []), constraint]
+        return self
 
     def fit(self, X, y, **kwargs):
         """Fit RiskSLIM classifier.
@@ -213,6 +245,7 @@ class RiskSLIMClassifier(ClassifierMixin, BaseEstimator):
             c0_value = self.c0_value,
             verbose = self.verbose,
             solver = self.solver,
+            constraints = self.constraints,
             **settings,
         )
         self.optimizer_.optimize()

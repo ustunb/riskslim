@@ -388,6 +388,27 @@ class CplexRiskSLIMMIP(RiskSLIMMIP):
             lin_expr=[SparsePair(ind=idx, val=coefs)], senses=["G"], rhs=[rhs]
         )
 
+    def add_constraint(
+        self,
+        names: Sequence[str],
+        coefs: Sequence[float],
+        sense: str,
+        rhs: float,
+        constraint_name: str | None = None,
+    ) -> None:
+        """Add the user constraint ``sum_k coefs[k] * x[names[k]] (<=, >=, ==) rhs``.
+
+        Call it after ``build`` and before any ``add_cut``.
+        """
+        cons = self.cpx.linear_constraints
+        cons.add(
+            lin_expr=[SparsePair(ind=list(names), val=[float(c) for c in coefs])],
+            senses=[sense],
+            rhs=[float(rhs)],
+            names=[constraint_name or f"user_constraint_{cons.get_num()}"],
+        )
+        self.indices["n_constraints"] = cons.get_num()
+
     def get_cuts(self) -> dict:
         """Return every constraint added after ``build``, in order.
 

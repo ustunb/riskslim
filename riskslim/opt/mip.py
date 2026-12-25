@@ -335,6 +335,28 @@ class RiskSLIMMIP(ABC):
         """
 
     @abstractmethod
+    def add_constraint(
+        self,
+        names: Sequence[str],
+        coefs: Sequence[float],
+        sense: str,
+        rhs: float,
+        constraint_name: str | None = None,
+    ) -> None:
+        """Add the user constraint ``sum_k coefs[k] * x[names[k]] (<=, >=, ==) rhs`` to the model.
+
+        Call it after ``build`` and before any ``add_cut``: the row counts as part of the built
+        model, so ``get_cuts`` does not return it.
+
+        Args:
+            names: MIP variable names (``rho_name(j)`` or ``alpha_name(j)``).
+            coefs: Coefficients, aligned with ``names``.
+            sense: ``"L"`` (<=), ``"G"`` (>=) or ``"E"`` (==).
+            rhs: Right-hand side.
+            constraint_name: Name of the row; the solver picks one when ``None``.
+        """
+
+    @abstractmethod
     def get_cuts(self) -> dict:
         """Return every constraint added by ``add_cut``, in order.
 
