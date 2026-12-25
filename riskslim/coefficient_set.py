@@ -96,6 +96,20 @@ class CoefficientSet:
         e.ub = offset_ub
         e.lb = offset_lb
 
+    def reorder(self, variable_names):
+        """Put the coefficients in the order of ``variable_names``, which must hold the same names."""
+        variable_names = list(variable_names)
+        missing = [n for n in variable_names if n not in self._coef_elements]
+        extra = [n for n in self._variable_names if n not in variable_names]
+        if missing or extra or len(variable_names) != len(self._variable_names):
+            raise ValueError(
+                "coef_set names do not match the intercept and the features: "
+                f"missing from coef_set {missing}, not in the data {extra}"
+            )
+        # __setattr__ treats names as element attributes once initialized, so set these directly
+        object.__setattr__(self, "_coef_elements", {n: self._coef_elements[n] for n in variable_names})
+        object.__setattr__(self, "_variable_names", variable_names)
+
     def tabulate(self):
         t = PrettyTable()
         t.align = "r"

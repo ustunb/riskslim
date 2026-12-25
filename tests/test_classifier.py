@@ -89,3 +89,30 @@ def test_intercept_bound_counts_only_max_size_items():
 
     assert clf.coef_set_.ub[0] == pytest.approx(6 + np.log(50 / 30))
     assert clf.coef_set_.lb[0] == -6
+
+
+def test_coef_set_constraints_follow_names_not_positions():
+    X, y = make_binary_data()
+    names = [f'x{i}' for i in range(X.shape[1])]
+    coef_set = CoefficientSet(['(Intercept)'] + names[::-1], print_flag=False)
+    coef_set[names[0]].ub = 0.0  # x0 raises the outcome, so an unbounded fit gives it points
+
+    clf = RiskSLIMClassifier(coef_set=coef_set, variable_names=names, verbose=False,
+                             max_runtime=10, cplex_randomseed=0).fit(X, y)
+
+    assert clf.coef_[0] <= 0.0
+    assert clf.coef_set_.variable_names == ['(Intercept)'] + names
+
+
+def test_fit_raises_when_the_solver_finds_no_solution():
+    X, y = make_binary_data()
+    names = [f'x{i}' for i in range(X.shape[1])]
+    coef_set = CoefficientSet(['(Intercept)'] + names, print_flag=False)
+    coef_set[names[0]].lb = 1.0  # at least one nonzero coefficient, but max_size allows none
+
+    clf = RiskSLIMClassifier(coef_set=coef_set, max_size=0, variable_names=names, verbose=False,
+                             max_runtime=10, cplex_randomseed=0)
+
+    with pytest.raises(RuntimeError, match='found no solution'):
+        clf.fit(X, y)
+    assert not clf.fitted

@@ -201,6 +201,8 @@ class RiskSLIMClassifier(ClassifierMixin, BaseEstimator):
             self.coef_set_ = CoefficientSet(self._variable_names, lb = -self.max_coef, ub = self.max_coef)
         else:
             self.coef_set_ = copy.deepcopy(self.coef_set)
+            # constraints follow their names, whatever order coef_set lists them in
+            self.coef_set_.reorder(self._variable_names)
         # default: every coefficient, the intercept counted (data.d does not count it)
         self.max_size_ = self._data.d + 1 if self.max_size is None else self.max_size
 
@@ -214,6 +216,15 @@ class RiskSLIMClassifier(ClassifierMixin, BaseEstimator):
             **settings,
         )
         self.optimizer_.optimize()
+        if not self.optimizer_.mip.has_solution():
+            # a refit that fails must not leave the previous fit's model in place
+            for name in ("coef_", "intercept_", "solution_info_"):
+                self.__dict__.pop(name, None)
+            raise RuntimeError(
+                "RiskSLIM found no solution "
+                f"(solver status: {self.optimizer_.mip.status_string()}). "
+                "The constraints may be infeasible, or max_runtime too short to find a first solution."
+            )
 
         coefficients = self.optimizer_.coefficients
         self.coef_ = coefficients[1:]
