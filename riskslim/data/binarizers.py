@@ -90,10 +90,16 @@ class BooleanBinarizer(Binarizer):
     String ("M"/"F"): Creates 'Gender_is_M', 'Gender_is_F'
 
     :param include_complements: Include complement rules (default False).
+    :param primary_value: For a string feature, the value the rule is named after and true
+        for (e.g. 'M' gives 'Gender_is_M'). Default None uses the more common value in the
+        data the binarizer is applied to, so a train and a test frame with different
+        majority values can get columns with different names and opposite meanings; set
+        primary_value to keep them the same. Not used for numeric features.
     """
 
-    def __init__(self, include_complements: bool = False):
+    def __init__(self, include_complements: bool = False, primary_value=None):
         self.include_complements = include_complements
+        self.primary_value = primary_value
 
     def apply(self, values: np.ndarray, name: str) -> dict[str, np.ndarray]:
         values = np.asarray(values)
@@ -106,8 +112,13 @@ class BooleanBinarizer(Binarizer):
             rule_name = name
             comp_name = f'Not{name}'
         else:
-            # Use more common value as primary
-            primary_idx = np.argmax(counts)
+            if self.primary_value is None:
+                # Use more common value as primary
+                primary_idx = np.argmax(counts)
+            elif self.primary_value in distinct:
+                primary_idx = list(distinct).index(self.primary_value)
+            else:
+                raise ValueError(f'{name}: primary_value {self.primary_value!r} is not one of {list(distinct)}')
             primary_val = distinct[primary_idx]
             other_val = distinct[1 - primary_idx]
             bool_values = (values == primary_val)

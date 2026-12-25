@@ -90,3 +90,14 @@ def test_oversample_keeps_group_attributes():
 
     assert list(oversampled.G.columns) == ["sex"]
     assert len(oversampled.G) == oversampled.n > data.n
+
+
+def test_boolean_binarizer_primary_value_fixes_the_column_across_frames():
+    from riskslim.data import BooleanBinarizer
+
+    mostly_f, mostly_m = np.array(["F", "F", "M"]), np.array(["F", "M", "M"])
+
+    assert list(BooleanBinarizer().apply(mostly_f, "sex")) != list(BooleanBinarizer().apply(mostly_m, "sex"))
+    pinned = BooleanBinarizer(primary_value="M")
+    assert pinned.apply(mostly_f, "sex")["sex_is_M"].tolist() == [False, False, True]
+    assert pinned.apply(mostly_m, "sex")["sex_is_M"].tolist() == [False, True, True]
