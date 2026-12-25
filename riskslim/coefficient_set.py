@@ -14,7 +14,17 @@ class CoefficientSet:
     _initialized = False
     _variable_names = None
 
+    # widest intercept allowed unless a bound is given for it; fit tightens it to the data-derived bound
+    MAX_ABS_INTERCEPT = 100.
+
     def __init__(self, variable_names, lb=-5., ub=5., c0=float('nan'), vtype='I', print_flag=True):
+        """
+        A single lb or ub bounds every feature coefficient; the intercept then gets
+        -/+ ``MAX_ABS_INTERCEPT``. To bound the intercept, give one value per coefficient or set
+        ``coef_set['(Intercept)'].lb`` / ``.ub``. A fit intersects the intercept's bounds with a
+        bound derived from the data that never excludes an optimal intercept.
+        """
+        one_lb_for_all, one_ub_for_all = np.ndim(lb) == 0, np.ndim(ub) == 0
 
         # Set variables using setter methods
         self.variable_names = list(variable_names)
@@ -35,6 +45,14 @@ class CoefficientSet:
         lb = self._expand_values(value = lb)
         c0 = self._expand_values(value = c0)
         vtype = self._expand_values(value = vtype)
+        if INTERCEPT_NAME in variable_names:
+            intercept_idx = list(variable_names).index(INTERCEPT_NAME)
+            if one_lb_for_all:
+                lb = list(lb)
+                lb[intercept_idx] = -self.MAX_ABS_INTERCEPT
+            if one_ub_for_all:
+                ub = list(ub)
+                ub[intercept_idx] = self.MAX_ABS_INTERCEPT
 
         self._coef_elements = dict()
         for name in variable_names:
@@ -47,7 +65,8 @@ class CoefficientSet:
     ### methods ###
     def update_intercept_bounds(self, X, y, max_offset, max_L0_value = None):
         """
-        uses data to set the lower and upper bound on the offset to values that never exclude an optimal offset
+        tightens the lower and upper bound on the offset to data-derived values that never exclude an optimal
+        offset; bounds already on the offset are kept where they are tighter
 
         offset_ub = max_abs_score + max(log(n_pos / n_neg), 0) + 1
         offset_lb = -(max_abs_score + max(log(n_neg / n_pos), 0) + 1)
@@ -93,8 +112,10 @@ class CoefficientSet:
             offset_ub = min(max_offset, offset_ub)
             offset_lb = max(-max_offset, offset_lb)
         e = self._coef_elements[INTERCEPT_NAME]
-        e.ub = offset_ub
-        e.lb = offset_lb
+        ub, lb = min(e.ub, offset_ub), max(e.lb, offset_lb)
+        # bounds set by the user that lie wholly outside the data-derived range are kept as they are
+        if lb <= ub:
+            e._ub, e._lb = float(ub), float(lb)
 
     def reorder(self, variable_names):
         """Put the coefficients in the order of ``variable_names``, which must hold the same names."""

@@ -201,3 +201,22 @@ def test_get_score_bounds(use_L0):
     )
 
     assert s_min <= s_max
+
+
+def test_intercept_bounds_are_the_data_bound_capped_by_the_default_or_the_users():
+    names = ['(Intercept)', 'a', 'b']
+    X = np.array([[1.0, 0.0, 1.0], [1.0, 1.0, 0.0], [1.0, 1.0, 1.0], [1.0, 0.0, 0.0]])
+    y = np.array([1, -1, 1, -1])
+
+    default = CoefficientSet(names, lb=-5, ub=5, print_flag=False)
+    assert (default['(Intercept)'].lb, default['(Intercept)'].ub) == (-100.0, 100.0)
+    default.update_intercept_bounds(X, y, max_offset=None)
+    assert (default['(Intercept)'].lb, default['(Intercept)'].ub) == (-11.0, 11.0)
+
+    wide = CoefficientSet(names, lb=-80, ub=80, print_flag=False)
+    wide.update_intercept_bounds(X, y, max_offset=None)
+    assert (wide['(Intercept)'].lb, wide['(Intercept)'].ub) == (-100.0, 100.0)
+
+    user = CoefficientSet(names, lb=[-2, -5, -5], ub=[3, 5, 5], print_flag=False)
+    user.update_intercept_bounds(X, y, max_offset=None)
+    assert (user['(Intercept)'].lb, user['(Intercept)'].ub) == (-2.0, 3.0)

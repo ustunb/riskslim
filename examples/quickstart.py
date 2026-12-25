@@ -39,8 +39,8 @@ clf.report(model_type="risk_score", data=data).save("riskslim_report.html")
 # least M of these items are checked"
 coef_set = CoefficientSet(
     ["(Intercept)"] + items,
-    lb=[-5] + [0] * len(items),  # the intercept keeps the default bounds
-    ub=[5] + [1] * len(items),
+    lb=0,  # one value bounds every item; the intercept is bounded from the data
+    ub=1,
     print_flag=False,
 )
 checklist = RiskSLIMClassifier(
