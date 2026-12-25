@@ -105,7 +105,17 @@ class RiskSLIMOptimizer:
 
         # attach main inputs
         self.coef_set = coef_set
-        assert np.greater(c0_value, 0.0), "c0_value should be positive"
+        if np.ndim(c0_value) > 0:
+            # one penalty per feature, or per coefficient with the unpenalized intercept first
+            c0_value = np.asarray(c0_value, dtype=np.float64)
+            if len(c0_value) == data.d:
+                c0_value = np.concatenate([[0.0], c0_value])
+            if len(c0_value) != data.d + 1:
+                raise ValueError(f"c0_value needs 1, {data.d} or {data.d + 1} values; got {len(c0_value)}")
+            if not np.all(c0_value[1:] > 0.0):
+                raise ValueError("c0_value should be positive")
+        elif not c0_value > 0.0:
+            raise ValueError("c0_value should be positive")
         self.c0_value = c0_value
 
         # design matrix: the intercept is weights[0], so a ones column goes first; data.d does not count it
@@ -155,9 +165,12 @@ class RiskSLIMOptimizer:
 
         # vectorized regularization parameters
         self.L0_reg_ind = self.coef_set.penalized_indices()
+        self.integer_ind = np.array(self.coef_set.vtype) == "I"
         self.max_size = np.minimum(max_size, np.count_nonzero(self.L0_reg_ind))
+        # c0_value fills in the coefficients whose c0 is not set in coef_set
         self.C_0 = self.coef_set.c0
-        self.C_0[self.L0_reg_ind] = self.c0_value
+        c0_unset = np.isnan(self.C_0)
+        self.C_0[c0_unset] = self.c0_value[c0_unset] if np.ndim(self.c0_value) > 0 else self.c0_value
         self.C_0_nnz = self.C_0[self.L0_reg_ind]
 
         # loss functions
@@ -208,7 +221,8 @@ class RiskSLIMOptimizer:
         mip_settings.update(bounds.asdict())
         mip = self.mip_class()
         indices = mip.build(coef_set=self.coef_set, settings=mip_settings)
-        indices.update({"C_0_nnz": self.C_0_nnz, "L0_reg_ind": self.L0_reg_ind})
+        indices.update({"C_0_nnz": self.C_0_nnz, "L0_reg_ind": self.L0_reg_ind,
+                        "integer_ind": self.integer_ind})
         self.mip = mip
         self.mip_indices = indices
 
@@ -458,7 +472,9 @@ class RiskSLIMOptimizer:
             oefficients of the linear classifier
         """
         if self.mip.has_solution():
-            coefs = self.mip.get_values(self.mip_indices["rho"])
+            coefs = np.array(self.mip.get_values(self.mip_indices["rho"]), dtype=np.float64)
+            # CPLEX reports integers within a tolerance (2.9999999)
+            coefs[self.integer_ind] = np.rint(coefs[self.integer_ind]) + 0.0  # + 0.0 turns -0.0 into 0.0
         else:
             coefs = np.repeat(np.nan, self.n_variables)
         return coefs
@@ -530,7 +546,7 @@ class RiskSLIMOptimizer:
         ----------
         """
         flag = np.greater_equal(self.coef_set.ub, weights).all() and np.less_equal(self.coef_set.lb, weights).all()
-        flag = (self.min_size <= np.count_nonzero(weights[self.L0_reg_ind]) <= self.max_size)
+        flag = flag and (self.min_size <= np.count_nonzero(weights[self.L0_reg_ind]) <= self.max_size)
         return flag and all(self.satisfies_constraint(weights, c) for c in self.constraints)
 
     @staticmethod

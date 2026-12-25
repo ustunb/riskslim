@@ -239,6 +239,8 @@ class LossCallback(LazyConstraintCallback):
         self.alpha_idx = indices['alpha']
         self.L0_reg_ind = indices['L0_reg_ind']
         self.C_0_nnz = indices['C_0_nnz']
+        # coefficients that must be integers; the rest are left as CPLEX reports them
+        self.integer_ind = indices.get('integer_ind', np.ones(len(self.rho_idx), dtype=bool))
         self.compute_loss_cut = compute_loss_cut
         self.get_alpha = get_alpha
         self.get_L0_penalty_from_alpha = get_L0_penalty_from_alpha
@@ -343,12 +345,13 @@ class LossCallback(LazyConstraintCallback):
 
         # get integer feasible solution
         rho = np.array(self.get_values(self.rho_idx))
-        alpha = np.array(self.get_values(self.alpha_idx))
 
-        # check that CPLEX is actually integer. if not, then recast as int
-        if not is_integer(rho):
-            rho = cast_to_integer(rho)
-            alpha = self.get_alpha(rho)
+        # CPLEX reports integers within a tolerance (2.9999999), so round the integer coefficients
+        rho[self.integer_ind] = cast_to_integer(rho[self.integer_ind])
+
+        # one entry per penalized coefficient, as get_L0_penalty_from_alpha expects; the alpha
+        # variables in the MIP are a different set when a coefficient is fixed or unpenalized
+        alpha = self.get_alpha(rho)
 
         # add cutting plane at integer feasible solution
         cut_start_time = time.time()

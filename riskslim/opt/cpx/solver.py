@@ -103,10 +103,9 @@ class CplexRiskSLIMMIP(RiskSLIMMIP):
         w_pos = settings["w_pos"]
         C_0j = np.copy(coef_set.c0)
         L0_reg_ind = np.isnan(C_0j) + C_0j != 0.0
-        C_0j[L0_reg_ind] = (
-            settings["C_0"][L0_reg_ind]
-            if isinstance(settings["C_0"], np.ndarray)
-            else settings["C_0"]
+        c0_unset = np.isnan(C_0j)
+        C_0j[c0_unset] = (
+            settings["C_0"][c0_unset] if isinstance(settings["C_0"], np.ndarray) else settings["C_0"]
         )
         C_0j = C_0j.tolist()
         C_0_rho = np.copy(C_0j)
@@ -250,8 +249,9 @@ class CplexRiskSLIMMIP(RiskSLIMMIP):
             constraints_to_drop.extend([L0_norm_lb_name(j) for j in sign_pos_ind])
             constraints_to_drop.extend([L0_norm_ub_name(j) for j in sign_neg_ind])
 
-            # drop alpha for coefficients with rho_ub == rho_lb
-            fixed_value_ind = np.flatnonzero(coef_set.ub == coef_set.lb)
+            # drop alpha for coefficients fixed at zero; one fixed at a nonzero value keeps its
+            # alpha, which its remaining L0 row forces to 1 so that its penalty is counted
+            fixed_value_ind = np.flatnonzero((coef_set.ub == 0.0) & (coef_set.lb == 0.0))
             variables_to_drop = [alpha_name(j) for j in fixed_value_ind]
             variables.delete(variables_to_drop)
             dropped_variables += variables_to_drop

@@ -72,7 +72,7 @@ class RiskSLIMClassifier(ClassifierMixin, BaseEstimator):
         Parameters
         ----------
         max_coef : float or 1d array, optional, default: 5
-            Maximum absolute coefficient.
+            Maximum absolute coefficient: one value for every feature, or one per feature.
         max_size : int, optional, default: None
             Maximum number of regularized coefficients.
             None defaults to the number of input variables.
@@ -85,8 +85,8 @@ class RiskSLIMClassifier(ClassifierMixin, BaseEstimator):
         outcome_name : str, optional, default: None
             Name of the output class.
         c0_value : 1d array or float, optional, default: 1e-6
-            L0-penalty for all parameters when an integer or for each parameter
-            separately when an array.
+            L0-penalty: one value for every feature, or one per feature. A c0 set on a
+            coefficient in coef_set is kept.
         verbose : bool, optional, default: True
             Prints out log information if True, supresses if False.
         solver : str, optional, default: "cplex"
@@ -226,11 +226,21 @@ class RiskSLIMClassifier(ClassifierMixin, BaseEstimator):
         if variable_names is None and hasattr(self, "feature_names_in_"):
             variable_names = list(self.feature_names_in_)
         outcome_name = OUTCOME_NAME if self.outcome_name is None else self.outcome_name
+        if self.outcome_name is None and variable_names is not None:
+            # the default must not clash with a feature, e.g. a DataFrame column named "y"
+            while outcome_name in variable_names:
+                outcome_name += "_"
         names = {} if variable_names is None else {"X_names": list(variable_names)}
         self._data = BinaryClassificationDataset(X=X, y=y_signed, y_name=outcome_name, n_folds=(), **names)
 
         if self.coef_set is None:
-            self.coef_set_ = CoefficientSet(self._variable_names, lb = -self.max_coef, ub = self.max_coef)
+            max_coef = self.max_coef
+            if np.ndim(max_coef) > 0:
+                max_coef = np.asarray(max_coef, dtype=np.float64)
+                if len(max_coef) == self._data.d:
+                    # one bound per feature: the intercept gets the default cap
+                    max_coef = np.concatenate([[CoefficientSet.MAX_ABS_INTERCEPT], max_coef])
+            self.coef_set_ = CoefficientSet(self._variable_names, lb = -max_coef, ub = max_coef)
         else:
             self.coef_set_ = copy.deepcopy(self.coef_set)
             # constraints follow their names, whatever order coef_set lists them in

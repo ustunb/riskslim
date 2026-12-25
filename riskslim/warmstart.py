@@ -71,6 +71,10 @@ def run_standard_cpa(mip,
     remaining_total_time = max_runtime
     solutions = []
     objvals = []
+    # reported as they are when the first LP solve fails
+    weights = np.full(P, np.nan)
+    cut_time = 0.0
+    total_time = 0.0
 
     progress_stats = {
         'upperbounds': [],

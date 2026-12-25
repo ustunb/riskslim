@@ -171,8 +171,9 @@ def convert_to_risk_slim_solution(
     solution_val[indices["rho"]] = rho
 
     # alpha
-    alpha = np.zeros(len(indices["alpha"]))
-    alpha[np.flatnonzero(rho[indices["L0_reg_ind"]])] = 1.0
+    # alpha_j is named after its coefficient j; some coefficients have no alpha in the model
+    alpha_coefficient_idx = [int(name.rsplit("_", 1)[1]) for name in indices["alpha_names"]]
+    alpha = (np.asarray(rho)[alpha_coefficient_idx] != 0.0).astype(float)
     solution_val[indices["alpha"]] = alpha
     L0_penalty = np.sum(indices["C_0_alpha"] * alpha)
 

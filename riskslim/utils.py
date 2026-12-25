@@ -19,7 +19,7 @@ def print_model(weights, variable_names, outcome_name, show_omitted_variables=Fa
 
     if INTERCEPT_NAME in weights_names:
         intercept_ind = variable_names.index(INTERCEPT_NAME)
-        intercept_val = int(weights[intercept_ind])
+        intercept_val = int(round(weights[intercept_ind]))
         weights_values = np.delete(weights_values, intercept_ind)
         weights_names.remove(INTERCEPT_NAME)
     else:
@@ -41,7 +41,7 @@ def print_model(weights, variable_names, outcome_name, show_omitted_variables=Fa
         weights_names = [weights_names[j] for j in sort_ind]
         weights_values = np.array(weights_values)
 
-    weights_values_string = [str(int(i)) + " points" for i in weights_values]
+    weights_values_string = [str(int(round(i))) + " points" for i in weights_values]
     n_variable_rows = len(weights_values)
     if n_variable_rows > 0:
         total_string = "ADD POINTS FROM ROWS %d to %d" % (1, n_variable_rows)

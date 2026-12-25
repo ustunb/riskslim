@@ -131,3 +131,33 @@ def test_added_constraints_hold_in_the_fitted_model_and_survive_clone():
 
     assert np.count_nonzero(refit.coef_[:2]) <= 1
     assert refit.coef_[2] >= 2
+
+
+@pytest.mark.parametrize('lb, ub, c0', [
+    (0.0, 0.0, None),  # fixed at zero
+    (2.0, 2.0, None),  # fixed at a nonzero value
+    (1.0, 5.0, None),  # bounds exclude zero
+    (-5.0, 5.0, 0.0),  # unpenalized
+])
+def test_fit_handles_a_coefficient_that_is_fixed_nonzero_or_unpenalized(lb, ub, c0):
+    X, y = make_binary_data()
+    names = [f'x{i}' for i in range(X.shape[1])]
+    coef_set = CoefficientSet(['(Intercept)'] + names, print_flag=False)
+    coef_set['x2'].ub, coef_set['x2'].lb = max(ub, 5.0), lb
+    coef_set['x2'].ub = ub
+    if c0 is not None:
+        coef_set['x2'].c0 = c0
+
+    clf = RiskSLIMClassifier(coef_set=coef_set, variable_names=names, verbose=False,
+                             max_runtime=10, cplex_randomseed=0).fit(X, y)
+
+    assert lb <= clf.coef_[2] <= ub
+
+
+def test_fit_accepts_numpy_and_per_feature_parameters():
+    X, y = make_binary_data()
+    settings = dict(verbose=False, max_runtime=10, cplex_randomseed=0)
+
+    assert np.abs(RiskSLIMClassifier(max_coef=np.int64(2), **settings).fit(X, y).coef_).max() <= 2
+    assert RiskSLIMClassifier(max_coef=np.array([5.0, 5.0, 0.0]), **settings).fit(X, y).coef_[2] == 0
+    RiskSLIMClassifier(c0_value=np.full(3, 1e-3), **settings).fit(X, y)

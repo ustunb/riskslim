@@ -277,7 +277,7 @@ def _compute_objvals_at_dim(Z, C_0, base_weights, base_scores, base_loss, dim_co
 
         # compute value at coef[j] == 0 if needed
         zero_coef_idx = np.flatnonzero(dim_coefs == 0)
-        if np.isnan(objval_at_coef_values[zero_coef_idx]):
+        if zero_coef_idx.size > 0 and np.isnan(objval_at_coef_values[zero_coef_idx]).any():
             # steps_from_here_to_zero: step_from_here_to_base + step_from_base_to_zero
             # steps_from_here_to_zero: -step_from_base_to_here + -step_from_zero_to_base
             steps_to_zero = -(base_coef_value + total_distance_from_base)

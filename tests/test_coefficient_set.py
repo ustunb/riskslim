@@ -138,7 +138,7 @@ def test_coefficientset_expand_values_rejects_none():
     variable_names.insert(0, '(Intercept)')
 
     cs = CoefficientSet(variable_names)
-    with pytest.raises(ValueError, match='unknown variable type'):
+    with pytest.raises(ValueError, match='cannot set coefficient values from a NoneType'):
         cs._expand_values(None)
 
 

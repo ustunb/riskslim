@@ -31,15 +31,8 @@ class CoefficientSet:
         self.print_flag = print_flag
 
         # Ensure bounds are floats
-        if isinstance(ub, int):
-            ub = float(ub)
-        elif isinstance(ub, list):
-            ub = np.array(ub, dtype=np.float64)
-
-        if isinstance(lb, int):
-            lb = float(lb)
-        elif isinstance(lb, list):
-            lb = np.array(lb, dtype=np.float64)
+        ub = float(ub) if one_ub_for_all else np.array(ub, dtype=np.float64)
+        lb = float(lb) if one_lb_for_all else np.array(lb, dtype=np.float64)
 
         ub = self._expand_values(value = ub)
         lb = self._expand_values(value = lb)
@@ -269,6 +262,10 @@ class CoefficientSet:
 
     def _expand_values(self, value):
 
+        # numpy scalars (np.int64(5), np.float64(1.5)) are handled as the Python values they hold
+        if isinstance(value, np.generic):
+            value = value.item()
+
         if isinstance(value, np.ndarray):
             if value.size == len(self._variable_names):
                 value_array = value
@@ -295,7 +292,7 @@ class CoefficientSet:
             value_array = [float(value)] * len(self._variable_names)
 
         else:
-            raise ValueError("unknown variable type %s")
+            raise ValueError(f"cannot set coefficient values from a {type(value).__name__}")
 
         return(value_array)
 
