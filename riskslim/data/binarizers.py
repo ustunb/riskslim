@@ -413,6 +413,7 @@ class Categorical:
 ThresholdBinarizer = partial(NumericBinarizer, strategy=None, bins=None, n_bins=None)
 
 
-#: Convenience factory for bin/interval rules (e.g., BinBinarizer(['[30,inf)', '(-inf, 20]']))
-BinBinarizer = partial(NumericBinarizer, strategy=None, thresholds=None, n_bins=None, operator='geq')
+def BinBinarizer(bins: list, **kwargs) -> NumericBinarizer:
+    """Convenience factory for bin/interval rules (e.g., BinBinarizer(['[30,inf)', '(-inf, 20]']))."""
+    return NumericBinarizer(bins=bins, strategy=None, thresholds=None, n_bins=None, **kwargs)
 

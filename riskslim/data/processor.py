@@ -346,31 +346,32 @@ class Processor:
             new_is_group = isinstance(binarizer, GroupAttribute)
             new_is_feature = isinstance(binarizer, Feature)
 
-            if old_is_label != new_is_label or old_is_group != new_is_group or old_is_feature != new_is_feature:
-                y_names = [f for f, b in self._mapping.items() if isinstance(b, Label)]
-                self._inputs = Names(
-                    X=[f for f, b in self._mapping.items()
-                       if not isinstance(b, (Label, GroupAttribute))
-                       and not (isinstance(b, Feature) and not b.include)],
-                    y=y_names[0],
-                    G=[f for f, b in self._mapping.items() if isinstance(b, GroupAttribute)],
-                )
-                self._inputs_carryover = [f for f, b in self._mapping.items()
-                                          if isinstance(b, Feature) and not b.include]
+            # a Feature moves between X and the carried-over columns when its include changes,
+            # so the inputs follow the mapping on every change, not only a change of handler class
+            if (old_is_label != new_is_label or old_is_group != new_is_group
+                    or old_is_feature != new_is_feature or new_is_feature):
+                self.refresh_inputs_from_mapping()
 
-            if isinstance(binarizer, Feature):
-                self._include[feature] = binarizer.include
-            elif isinstance(binarizer, Label):
-                self._include[feature] = True
-            elif isinstance(binarizer, GroupAttribute):
-                self._include[feature] = binarizer.include
-            else:
-                self._include[feature] = True
+            # _include is the dropped flag; GroupAttribute.include only says whether the group
+            # attribute is also a feature, so a group attribute starts included, as in __init__
+            self._include[feature] = binarizer.include if isinstance(binarizer, Feature) else True
 
             self._slices.clear()
             if self._dataset is not None:
                 self._dataset._df_out = self.apply(self._dataset._df_raw)
                 self._dataset._rebuild_from_df_out()
+
+    def refresh_inputs_from_mapping(self) -> None:
+        """Sort the mapped columns into X, y, G and carried-over inputs, as __init__ does."""
+        mapping = self._mapping
+        is_carried_over = lambda b: isinstance(b, Feature) and not b.include
+        self._inputs = Names(
+            X=[f for f, b in mapping.items()
+               if not isinstance(b, (Label, GroupAttribute)) and not is_carried_over(b)],
+            y=[f for f, b in mapping.items() if isinstance(b, Label)][0],
+            G=[f for f, b in mapping.items() if isinstance(b, GroupAttribute)],
+        )
+        self._inputs_carryover = [f for f, b in mapping.items() if is_carried_over(b)]
 
     def update(self, mapping: dict) -> None:
         """Batch update multiple feature->handler mappings.
@@ -511,6 +512,14 @@ class Processor:
             raise ValueError("Cannot exclude label column from training data")
         changed = self._include[feature] != value
         self._include[feature] = value
+        handler = self._mapping[feature]
+        if value and isinstance(handler, Feature) and not handler.include:
+            # a carried-over column (Feature(include=False)) becomes a feature in X
+            handler.include = True
+            self.refresh_inputs_from_mapping()
+            if self._dataset is not None:
+                self._dataset._df_out = self.apply(self._dataset._df_raw)
+            changed = True
         g_affected = isinstance(self._mapping[feature], GroupAttribute)
         return changed, g_affected
 

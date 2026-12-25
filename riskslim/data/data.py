@@ -630,7 +630,8 @@ class BinaryClassificationDataset(DillSerializableMixin):
         X, y, G = self.X, self.y, self.G
         if G.empty or (not by_group):
             X_res, y_res = ros.fit_resample(X, y)
-            G_res = pd.DataFrame(index = range(len(y_res)))
+            # the rows keep their group attributes
+            G_res = G.iloc[ros.sample_indices_].reset_index(drop = True)
         else:
             cols = self.names.G
             group_indices = self.groups.to_indices(columns = cols)
@@ -668,6 +669,13 @@ class BinaryClassificationDataset(DillSerializableMixin):
             new_y = np.where(neg_idx, values[0], values[1])
             self._df[yn] = new_y
             self._df_out[yn] = new_y
+            # the processor must produce the new labels too, or its next change brings the old ones back
+            label = self._processor[yn]
+            if isinstance(label.recode, dict):
+                old_negative = self._classes[0]
+                label.recode = {raw: values[0] if v == old_negative else values[1] for raw, v in label.recode.items()}
+            else:
+                label.recode = values
             self._classes = values
             self.reset()
             assert self.__check_rep__()

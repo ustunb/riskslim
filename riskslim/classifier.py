@@ -381,7 +381,11 @@ class RiskSLIMClassifier(ClassifierMixin, BaseEstimator):
         calibrator = CalibratedClassifierCV(estimator = FrozenEstimator(self), method = method)
         self.calibrated_estimator_ = calibrator.fit(X, y)
 
-        if getattr(self, "cv_results_", None) is not None:
+        # the fold calibrators use the folds' row numbers, which only mean something on the data
+        # fit_cv ran on; on any other data (a held-out calibration set) there are none
+        self.__dict__.pop("cv_calibrated_estimators_", None)
+        if (getattr(self, "cv_results_", None) is not None
+                and data_fingerprint(X, y) == self.cv_data_fingerprint_):
             # one calibrator per fold, each on its own fold model
             X, y = np.asarray(X), np.ravel(y)
             self.cv_calibrated_estimators_ = []
